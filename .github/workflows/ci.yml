@@ -35,6 +35,21 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -i iphonesimulator
 
+      - name: Leave out iOS 27.3-only sources on older SDKs
+        # Siri tool intents, the Video schema domain and the Siri evaluations
+        # only compile against the iOS 27.3 SDK. Until the runner has it, build
+        # without them (and at the app's own deployment target) so the rest of
+        # the app is still checked. This turns itself off once 27.3 lands.
+        run: |
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          if [ "$(printf '%s\n' "$sdk" 27.3 | sort -V | head -1)" != 27.3 ]; then
+            echo "iOS SDK $sdk < 27.3: excluding Siri 27.3 sources"
+            {
+              echo 'SIRI_EXCLUDES=AtlasSiriTools.swift VideoSchema.swift SchemaVideoSearchQueryTests.swift SiriEvaluationTests.swift'
+              echo 'SIRI_DEPLOYMENT_TARGET=IPHONEOS_DEPLOYMENT_TARGET=26.0'
+            } >> "$GITHUB_ENV"
+          fi
+
       - name: Install XcodeGen
         run: |
           # The hosted image currently includes an unrelated untrusted tap that
@@ -61,6 +76,8 @@ jobs:
           -scheme Atlas
           -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO
+          EXCLUDED_SOURCE_FILE_NAMES="${SIRI_EXCLUDES:-}"
+          ${SIRI_DEPLOYMENT_TARGET:-}
 
       - name: Select iOS Simulator
         id: simulator
@@ -89,3 +106,5 @@ jobs:
           -scheme Atlas
           -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}'
           CODE_SIGNING_ALLOWED=NO
+          EXCLUDED_SOURCE_FILE_NAMES="${SIRI_EXCLUDES:-}"
+          ${SIRI_DEPLOYMENT_TARGET:-}
