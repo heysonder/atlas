@@ -131,7 +131,10 @@ enum IntentDataStore {
     /// The videos in a playlist, in the playlist's own order.
     static func videos(in entity: PlaylistEntity) -> [VideoEntity] {
         guard let id = UUID(uuidString: entity.id), let playlist = playlist(id: id) else { return [] }
-        return playlist.orderedVideos.map(VideoEntity.init)
+        let entities = playlist.orderedVideos.map(VideoEntity.init)
+        // Record them so a chained action can resolve these ids later.
+        for entity in entities { VisibleVideoRegistry.shared.record(entity) }
+        return entities
     }
 
     private static var subscriptionFeedCache: (loadedAt: Date, videos: [VideoEntity])?

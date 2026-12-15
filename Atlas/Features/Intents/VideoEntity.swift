@@ -239,8 +239,9 @@ struct VideoEntityQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [VideoEntity.ID]) async throws -> [VideoEntity] {
         identifiers.compactMap { id in
-            if let visible = VisibleVideoRegistry.shared.entity(for: id) { return visible }
+            // Downloads win over listing rows so an offline copy is never lost.
             if let download = IntentDataStore.downloads(ids: [id]).first { return VideoEntity(download) }
+            if let visible = VisibleVideoRegistry.shared.entity(for: id) { return visible }
             // Spotlight history rows resolve here after the app was relaunched.
             return IntentDataStore.history(ids: [id]).first.map(VideoEntity.init)
         }
