@@ -108,7 +108,51 @@ enum IntentDataStore {
             .prefix(limit)
         let items = Array(videos)
         VisibleVideoRegistry.shared.record(items)
-        return items.map(VideoEntity.init)
+        let entities = items.map(VideoEntity.init)
+        // Siri shows these as cards; fetch the posters so the cards have them.
+        await VideoThumbnailCache.prefetch(entities)
+        return entities
+    }
+
+    // MARK: Library lookups (Siri "what did I watch / what's new" questions)
+
+    /// Watch history, newest first, optionally limited to a time window.
+    static func watchHistory(since: Date?, until: Date?, limit: Int) -> [HistoryEntry] {
+        guard let context else { return [] }
+        let lower = since ?? .distantPast
+        let upper = until ?? .distantFuture
+        var descriptor = FetchDescriptor<HistoryEntry>(
+            predicate: #Predicate { $0.watchedAt >= lower && $0.watchedAt <= upper },
+            sortBy: [SortDescriptor(\.watchedAt, order: .reverse)])
+        descriptor.fetchLimit = limit
+        return (try? context.fetch(descriptor)) ?? []
+    }
+
+    /// The videos in a playlist, in the playlist's own order.
+    static func videos(in entity: PlaylistEntity) -> [VideoEntity] {
+        guard let id = UUID(uuidString: entity.id), let playlist = playlist(id: id) else { return [] }
+        return playlist.orderedVideos.map(VideoEntity.init)
+    }
+
+    private static var subscriptionFeedCache: (loadedAt: Date, videos: [VideoEntity])?
+
+    /// The newest uploads across subscribed channels, newest first. This is the
+    /// same per-channel merge the Home feed runs (one request per channel), so
+    /// the result is reused for a few minutes instead of refetched per question.
+    static func newSubscriptionVideos(limit: Int) async -> [VideoEntity] {
+        if let cache = subscriptionFeedCache, cache.loadedAt.timeIntervalSinceNow > -300 {
+            return Array(cache.videos.prefix(limit))
+        }
+        guard let client else { return [] }
+        let channelIDs = subscribedChannels().map(\.channelID)
+        guard !channelIDs.isEmpty else { return [] }
+        let loader = SubscriptionFeedLoader(client: client, channelIDs: channelIDs)
+        await loader.loadInitial()
+        let items = loader.items.filter(\.isVideo)
+        VisibleVideoRegistry.shared.record(items)
+        let videos = items.map(VideoEntity.init)
+        if !videos.isEmpty { subscriptionFeedCache = (Date(), videos) }
+        return Array(videos.prefix(limit))
     }
 
     // MARK: Channels
@@ -137,6 +181,23 @@ enum IntentDataStore {
         guard let context else { return [] }
         let descriptor = FetchDescriptor<Playlist>(sortBy: [SortDescriptor(\.createdAt)])
         return (try? context.fetch(descriptor)) ?? []
+    }
+
+    /// The playlist the system watchlist maps to: an existing "Watch Later"
+    /// (any capitalization), or a placeholder that creates it on first add.
+    static let watchLaterName = "Watch Later"
+
+    static func watchLaterEntity() -> PlaylistEntity {
+        playlists()
+            .first { $0.name.compare(watchLaterName, options: .caseInsensitive) == .orderedSame }
+            .map(PlaylistEntity.init) ?? .toCreate(named: watchLaterName)
+    }
+
+    /// Removes a video from a playlist. False when either doesn't exist.
+    static func removeVideo(id videoID: String, from entity: PlaylistEntity) -> Bool {
+        guard let context, let id = UUID(uuidString: entity.id), let playlist = playlist(id: id)
+        else { return false }
+        return PlaylistStore.removeVideoID(videoID, from: playlist, in: context, save: true) == .removed
     }
 
     private static func playlist(id: UUID) -> Playlist? {
