@@ -29,7 +29,7 @@ struct CommentDisplay: Identifiable {
         likeCount = comment.likeCount
         pinned = comment.pinned
         verified = comment.verified
-        replyCount = comment.replyCount.map { min(max(0, $0), CommentWorkBudget.maximumComments) }
+        replyCount = comment.replyCount.map { max(0, $0) }
 
         let raw = CommentWorkBudget.field(
             comment.commentText ?? "", maximumBytes: CommentWorkBudget.maximumRawTextBytes)
@@ -106,9 +106,11 @@ enum CommentWorkBudget {
         return value
     }
 
+    /// The video's total as the instance reports it, for display. It is not
+    /// limited to `maximumComments`, which bounds only how many are loaded.
     static func commentCount(_ value: Int?) -> Int {
         guard let value, value >= 0 else { return -1 }
-        return min(value, maximumComments)
+        return value
     }
 
     static func optionalField(_ value: String?, maximumBytes: Int) -> String? {

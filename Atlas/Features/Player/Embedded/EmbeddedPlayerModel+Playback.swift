@@ -130,6 +130,15 @@ extension EmbeddedPlayerModel {
         advance(to: next)
     }
 
+    /// Plays a video linked from the description, the same way.
+    func playLinked(_ next: PlayRequest) {
+        // A description that links to its own video shouldn't restart it.
+        guard next.videoID != request.videoID else { return }
+        let seconds = player.currentTime().seconds
+        if seconds.isFinite { savePosition(seconds, flush: true) }
+        advance(to: next)
+    }
+
     /// Hands playback to `next` by updating `app.nowPlaying` only: the cover
     /// is keyed on the request's identity (videoID), so the change re-presents
     /// it with a fresh model that performs the single stream load. Reloading

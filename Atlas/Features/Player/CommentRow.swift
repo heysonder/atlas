@@ -16,14 +16,20 @@ struct CommentRow: View {
     @State private var replyError: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
                 Avatar(
                     url: comment.thumbnail,
-                    size: isReply ? 28 : 36,
+                    size: avatarSize,
                     networkScope: .selectedInstance)
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if comment.pinned == true {
+                        Label("Pinned", systemImage: "pin.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Pinned comment")
+                    }
                     metaLine
 
                     TimestampedText(
@@ -31,14 +37,15 @@ struct CommentRow: View {
                         timestamps: comment.timestamps,
                         onTimestampTap: onTimestampTap
                     )
-                    .font(.callout)
+                    .font(isReply ? .subheadline : .callout)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
 
                     footer
                     if replyError != nil {
                         Button("Retry replies") { Task { await toggleReplies() } }
-                            .font(.caption2.weight(.semibold))
+                            .font(.footnote.weight(.semibold))
                             .inlineTapTarget()
                     }
                 }
@@ -54,23 +61,19 @@ struct CommentRow: View {
                         isReply: true,
                         onTimestampTap: onTimestampTap
                     )
-                    .padding(.leading, 30)
+                    // Replies line up under the parent's text.
+                    .padding(.leading, avatarSize + 12)
                 }
             }
         }
     }
 
+    private var avatarSize: CGFloat { isReply ? 26 : 36 }
+
     private var metaLine: some View {
         HStack(spacing: 4) {
-            if comment.pinned == true {
-                Image(systemName: "pin.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Pinned comment")
-            }
             Text(comment.author ?? "Unknown")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.footnote.weight(.semibold))
                 .lineLimit(1)
             if comment.verified == true {
                 Image(systemName: "checkmark.seal.fill")
@@ -80,48 +83,57 @@ struct CommentRow: View {
             }
             if let time = comment.commentedTime, !time.isEmpty {
                 Text("· \(time)")
-                    .font(.caption2)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
         }
     }
 
     @ViewBuilder private var footer: some View {
-        HStack(spacing: 16) {
-            if let likes = Format.compact(comment.likeCount), (comment.likeCount ?? 0) > 0 {
-                Label(likes, systemImage: "hand.thumbsup")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("\(likes) likes")
-            }
-            if comment.hearted == true {
-                Image(systemName: "heart.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.pink)
-                    .accessibilityLabel("Hearted by creator")
-            }
-
-            if !isReply, comment.hasReplies {
-                Button {
-                    Task { await toggleReplies() }
-                } label: {
-                    HStack(spacing: 4) {
-                        if loadingReplies {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: showReplies ? "chevron.up" : "chevron.down")
-                        }
-                        Text(repliesLabel)
-                    }
-                    .font(.caption2.weight(.semibold))
+        let likes = (comment.likeCount ?? 0) > 0 ? Format.compact(comment.likeCount) : nil
+        let showsReplies = !isReply && comment.hasReplies
+        if likes != nil || comment.hearted == true || showsReplies {
+            HStack(spacing: 14) {
+                if let likes {
+                    Label(likes, systemImage: "hand.thumbsup")
+                        .labelStyle(.titleAndIcon)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("\(likes) likes")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.tint)
-                .disabled(loadingReplies)
-                .inlineTapTarget()
+                if comment.hearted == true {
+                    Image(systemName: "heart.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.pink)
+                        .accessibilityLabel("Hearted by creator")
+                }
+
+                if showsReplies {
+                    Button {
+                        Task { await toggleReplies() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(repliesLabel)
+                            if loadingReplies {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2.weight(.bold))
+                                    .rotationEffect(.degrees(showReplies ? 180 : 0))
+                            }
+                        }
+                        .font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
+                    .disabled(loadingReplies)
+                    .inlineTapTarget()
+                }
             }
+            .padding(.top, 3)
         }
-        .padding(.top, 1)
     }
 
     private var repliesLabel: String {
