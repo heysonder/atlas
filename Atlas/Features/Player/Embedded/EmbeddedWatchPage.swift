@@ -4,9 +4,9 @@ import SwiftData
 import SwiftUI
 
 /// Everything beneath the embedded video: title + description, the channel
-/// row, the comments card, the queue, and related videos. Tapping the
-/// comments card slides the full comment list up over this page; dragging it
-/// down brings the page back.
+/// row, the comments card, the queue, and related videos. Tapping the title
+/// or the comments card slides the description or the full comment list up
+/// over this page; dragging it down brings the page back.
 struct EmbeddedWatchPage: View {
     let model: EmbeddedPlayerModel
     let detail: VideoDetail
@@ -19,6 +19,7 @@ struct EmbeddedWatchPage: View {
     @State private var watchedMemo = WatchedIDsMemo()
     @State private var loader: CommentsLoader?
     @State private var showingComments = false
+    @State private var showingDescription = false
     /// Live streams swap the comments card for live chat; when the instance
     /// doesn't serve chat, the card falls back to comments.
     @State private var liveChatLoader: LiveChatLoader?
@@ -78,6 +79,25 @@ struct EmbeddedWatchPage: View {
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                 .zIndex(1)
             }
+            if showingDescription {
+                EmbeddedSlidePane(
+                    title: "Description",
+                    countText: nil,
+                    closeLabel: "Close description",
+                    onClose: { setDescription(false) }
+                ) {
+                    EmbeddedDescriptionPaneContent(
+                        title: title,
+                        detail: detail,
+                        description: model.plainDescription,
+                        client: client,
+                        thumbnail: detail.thumbnailURL ?? model.request.thumbnail,
+                        onTimestampTap: { model.seek(to: $0) },
+                        onPlayVideo: { model.playLinked($0) })
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                .zIndex(1)
+            }
             if showingLiveChat, let liveChatLoader {
                 EmbeddedSlidePane(
                     title: "Live Chat",
@@ -126,9 +146,7 @@ struct EmbeddedWatchPage: View {
                     uploadedMillis: detail.uploaded,
                     isLive: detail.isCurrentlyLive,
                     description: model.plainDescription,
-                    chapters: detail.chapters ?? [],
-                    thumbnail: detail.thumbnailURL ?? model.request.thumbnail,
-                    onTimestampTap: { model.seek(to: $0) })
+                    onOpen: { setDescription(true) })
 
                 if creator.visibleName != nil {
                     EmbeddedChannelRow(
@@ -184,20 +202,24 @@ struct EmbeddedWatchPage: View {
             if scrolled { hasScrolled = true }
         }
         .environment(\.marqueeTitlesEnabled, hasScrolled)
-        // A slight progressive blur under the player's bottom edge, so the
+        // A short progressive blur under the player's bottom edge, so the
         // page softens as it scrolls beneath the video instead of being cut
         // off by it.
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .mask {
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                }
-                .frame(height: 20)
-                .opacity(hasLeftTop ? 1 : 0)
-                .animation(.easeOut(duration: 0.2), value: hasLeftTop)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            if app.embeddedEdgeBlur {
+                EmbeddedPlayerEdgeBlur(isVisible: hasLeftTop)
+                    // The video's own bottom-edge colors, bleeding faintly
+                    // into the blurred band so the two blend.
+                    .overlay(alignment: .top) {
+                        EmbeddedVideoEdgeBlur(
+                            layerView: model.layerView,
+                            isVisible: hasLeftTop,
+                            isPiPActive: model.playbackState.isPiPActive
+                        )
+                        .padding(.horizontal, app.embeddedRoundedCorners ? 16 : 0)
+                        .opacity(0.6)
+                    }
+            }
         }
         .onScrollGeometryChange(for: Bool.self) {
             $0.contentOffset.y > 1
@@ -233,18 +255,22 @@ struct EmbeddedWatchPage: View {
     }
 
     private func setLiveChat(_ showing: Bool) {
-        if reduceMotion {
-            showingLiveChat = showing
-        } else {
-            withAnimation(.spring(duration: 0.38, bounce: 0.12)) { showingLiveChat = showing }
-        }
+        animatePane { showingLiveChat = showing }
     }
 
     private func setComments(_ showing: Bool) {
+        animatePane { showingComments = showing }
+    }
+
+    private func setDescription(_ showing: Bool) {
+        animatePane { showingDescription = showing }
+    }
+
+    private func animatePane(_ change: () -> Void) {
         if reduceMotion {
-            showingComments = showing
+            change()
         } else {
-            withAnimation(.spring(duration: 0.38, bounce: 0.12)) { showingComments = showing }
+            withAnimation(.spring(duration: 0.38, bounce: 0.12), change)
         }
     }
 

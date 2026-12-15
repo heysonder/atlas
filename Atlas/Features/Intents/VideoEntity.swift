@@ -6,79 +6,122 @@ import PipedKit
 /// A video exposed to Siri / App Intents. Carries just enough to play, download,
 /// or describe a video without another network round-trip. Backs parameterized
 /// intents and Shortcuts workflows that pass a video entity between actions.
-struct VideoEntity: AppEntity, Identifiable {
+struct VideoEntity: SpotlightPublished, Identifiable {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Video")
     static let defaultQuery = VideoEntityQuery()
 
     /// The YouTube video id, also used in Spotlight and entity resolution.
     let id: String
-    let title: String
-    let uploader: String?
+    @Property(title: "Title") var title: String
+    /// The channel that uploaded the video.
+    @Property(title: "Uploader") var uploader: String?
+    /// When the person last watched it; set only for watch-history results.
+    @Property(title: "Last Watched") var lastWatched: Date?
     /// Remote poster URL, when known (used for the display thumbnail).
     let thumbnail: String?
     /// Set when this id is a completed download, so intents can play it offline.
     let localFileName: String?
+    /// Facts known when the video came from a listing; nil for a bare id.
+    let details: Details?
+
+    nonisolated struct Details: Sendable, Equatable {
+        var durationSeconds: Int?
+        var viewCount: Int?
+        var uploadedAt: Date?
+        var isShort = false
+        var isLive = false
+    }
 
     var displayRepresentation: DisplayRepresentation {
-        // Downloads carry a local poster (file URL) which Spotlight can render
-        // offline; history rows only have the remote thumbnail.
-        let image = thumbnail.flatMap(URL.init(string:)).map { DisplayRepresentation.Image(url: $0) }
+        // Siri and Spotlight don't load image URLs for entity cards, so give
+        // them bytes: the prefetched poster for search results, or the poster
+        // file saved alongside a download.
+        let posterURL = thumbnail.flatMap(URL.init(string:))
+        let image: DisplayRepresentation.Image? =
+            if let data = VideoThumbnailCache.data(for: id) {
+                .init(data: data)
+            } else if let posterURL, posterURL.isFileURL, let data = try? Data(contentsOf: posterURL) {
+                .init(data: data)
+            } else {
+                posterURL.map { .init(url: $0) }
+            }
         return DisplayRepresentation(
             title: "\(title)", subtitle: uploader.map { "\($0)" },
             image: image ?? .init(systemName: "play.rectangle"))
     }
 
-    /// The Spotlight row for this video (see `ChannelEntity.searchableItem`).
-    func searchableItem(domain: String) -> CSSearchableItem {
-        let attrs = CSSearchableItemAttributeSet(contentType: .movie)
-        attrs.title = title
-        attrs.displayName = title
-        attrs.contentDescription =
+    static let spotlightDomain = "sh.cmf.atlas.videos"
+    static func spotlightItemID(_ id: String) -> String { "video:\(id)" }
+
+    func describe(in attributes: CSSearchableItemAttributeSet) {
+        attributes.title = title
+        attributes.displayName = title
+        attributes.contentDescription =
             localFileName == nil
             ? uploader
             : [uploader, "Downloaded"].compactMap { $0 }.joined(separator: " · ")
         // Uploader is searchable via contentDescription but not a keyword, so
         // a creator-name search ranks their channel above their videos.
-        attrs.keywords = localFileName == nil ? [] : ["download"]
-        attrs.thumbnailURL = thumbnail.flatMap(URL.init(string:))
-        let item = CSSearchableItem(
-            uniqueIdentifier: SpotlightIndexer.itemID(video: id),
-            domainIdentifier: domain,
-            attributeSet: attrs)
-        // Deliberately NOT associateAppEntity: that routes the row through the
-        // semantic-store donation, which fails outright (nothing indexed) when
-        // that service is unavailable (simulator, Apple Intelligence off).
-        // Taps are routed via CSSearchableItemActionType instead.
-        return item
+        attributes.keywords = localFileName == nil ? [] : ["download"]
+        attributes.thumbnailURL = thumbnail.flatMap(URL.init(string:))
     }
 
     init(
         id: String, title: String, uploader: String?,
-        thumbnail: String?, localFileName: String? = nil
+        thumbnail: String?, localFileName: String? = nil, details: Details? = nil,
+        lastWatched: Date? = nil
     ) {
         self.id = id
-        self.title = title
-        self.uploader = uploader
         self.thumbnail = thumbnail
         self.localFileName = localFileName
+        self.details = details
+        // Wrapped properties can only be set once every stored `let` is.
+        self.title = title
+        self.uploader = uploader
+        self.lastWatched = lastWatched
     }
 
     init(_ item: StreamItem) {
         self.init(
             id: item.videoID ?? item.url, title: item.displayTitle,
-            uploader: item.uploaderName, thumbnail: item.thumbnail)
+            uploader: item.uploaderName, thumbnail: item.thumbnail,
+            details: Details(item))
     }
 
     init(_ entry: HistoryEntry) {
         self.init(
             id: entry.videoID, title: entry.title, uploader: entry.uploader,
-            thumbnail: entry.thumbnailURL)
+            thumbnail: entry.thumbnailURL,
+            details: Details(durationSeconds: entry.durationSeconds > 0 ? Int(entry.durationSeconds) : nil),
+            lastWatched: entry.watchedAt)
     }
 
     init(_ download: DownloadedVideo) {
         self.init(
             id: download.videoID, title: download.title, uploader: download.uploader,
-            thumbnail: download.thumbnailURL?.absoluteString, localFileName: download.fileName)
+            thumbnail: download.thumbnailURL?.absoluteString, localFileName: download.fileName,
+            details: Details(durationSeconds: download.durationSeconds > 0 ? download.durationSeconds : nil))
+    }
+}
+
+extension VideoEntity {
+    init(_ video: PlaylistVideo) {
+        self.init(
+            id: video.videoID, title: video.title, uploader: video.uploader,
+            thumbnail: video.thumbnailURL,
+            details: Details(durationSeconds: video.duration > 0 ? video.duration : nil))
+    }
+}
+
+extension VideoEntity.Details {
+    nonisolated init(_ item: StreamItem) {
+        self.init(
+            durationSeconds: item.duration.flatMap { $0 > 0 ? $0 : nil },
+            viewCount: item.views.flatMap { $0 >= 0 ? $0 : nil },
+            // Piped reports the upload time in milliseconds since 1970.
+            uploadedAt: item.uploaded.flatMap { $0 > 0 ? Date(timeIntervalSince1970: Double($0) / 1_000) : nil },
+            isShort: item.isShort == true,
+            isLive: item.isLive)
     }
 }
 
@@ -112,7 +155,8 @@ final class VisibleVideoRegistry {
             record(
                 VideoEntity(
                     id: id, title: item.displayTitle,
-                    uploader: item.uploaderName, thumbnail: item.thumbnail))
+                    uploader: item.uploaderName, thumbnail: item.thumbnail,
+                    details: .init(item)))
         }
     }
 
@@ -153,7 +197,8 @@ final class VisibleVideoRegistry {
             title: entity.title.utf8Prefix(maximumTitleBytes),
             uploader: entity.uploader?.utf8Prefix(maximumUploaderBytes),
             thumbnail: boundedURL(entity.thumbnail),
-            localFileName: boundedURL(entity.localFileName))
+            localFileName: boundedURL(entity.localFileName),
+            details: entity.details, lastWatched: entity.lastWatched)
     }
 
     private static func boundedURL(_ value: String?) -> String? {
@@ -194,8 +239,9 @@ struct VideoEntityQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [VideoEntity.ID]) async throws -> [VideoEntity] {
         identifiers.compactMap { id in
-            if let visible = VisibleVideoRegistry.shared.entity(for: id) { return visible }
+            // Downloads win over listing rows so an offline copy is never lost.
             if let download = IntentDataStore.downloads(ids: [id]).first { return VideoEntity(download) }
+            if let visible = VisibleVideoRegistry.shared.entity(for: id) { return visible }
             // Spotlight history rows resolve here after the app was relaunched.
             return IntentDataStore.history(ids: [id]).first.map(VideoEntity.init)
         }

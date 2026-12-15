@@ -17,13 +17,13 @@ SwiftUI + Liquid Glass, targeting iOS 26.
   comments, and the current queue.
 - **Navigation** — an optional compact glass tab bar and single-line scrolling
   titles, both on by default and switchable in Settings.
-- **Playlists** — local playlists from card menus, the Info sheet, and App
-  Shortcuts.
+- **Playlists** — local playlists from card menus, the Info sheet, and Siri /
+  Shortcuts actions.
 - **Downloads** — offline video and caption downloads.
 - **Profile** — history, playlists, downloads, backup/restore,
   SponsorBlock settings, instance setup, and privacy policy.
-- **App Shortcuts** — search, resume, open feed/downloads, play, download, find
-  videos, and add to playlist.
+- **Siri and Shortcuts actions** — search, resume, open feed/downloads, play,
+  download, find videos, and add to playlist.
 
 ## Architecture
 
@@ -41,7 +41,7 @@ For the full documentation system, start with [Docs/README.md](Docs/README.md).
 
 ## Build & run
 
-Requires Xcode 27 with the iOS 27 SDK; the app supports iOS 26 and later.
+Requires Xcode 27.3 or later with the iOS 27.3 SDK; the app supports iOS 26 and later.
 
 ```sh
 # 1. (re)generate the Xcode project

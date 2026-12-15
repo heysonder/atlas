@@ -6,7 +6,7 @@ import os
 
 /// A subscribed channel exposed to Siri, Shortcuts, and Spotlight. Typing a creator's name in Spotlight surfaces this row with their
 /// avatar; tapping it runs `OpenChannelIntent`, which deep-links into the app.
-struct ChannelEntity: AppEntity, Identifiable {
+struct ChannelEntity: SpotlightPublished, Identifiable {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Channel")
     static let defaultQuery = ChannelEntityQuery()
 
@@ -17,12 +17,13 @@ struct ChannelEntity: AppEntity, Identifiable {
     let avatarURL: String?
 
     var displayRepresentation: DisplayRepresentation {
-        // Spotlight only renders images it can read without the app running, so
-        // prefer the on-disk copy written by `ChannelAvatarFileCache`; fall back
-        // to the remote URL (works for Siri / Shortcuts UI) or a placeholder.
+        // Spotlight renders the row while the app isn't running and does not
+        // load file or remote URLs for entity rows, so hand it the cached
+        // avatar's bytes; fall back to the remote URL (works for Siri /
+        // Shortcuts UI) or a placeholder.
         let image: DisplayRepresentation.Image?
-        if let local = ChannelAvatarFileCache.existingFile(for: id) {
-            image = .init(url: local)
+        if let data = ChannelAvatarFileCache.data(for: id) {
+            image = .init(data: data)
         } else if let remote = avatarURL.flatMap(URL.init(string:)) {
             image = .init(url: remote)
         } else {
@@ -31,30 +32,21 @@ struct ChannelEntity: AppEntity, Identifiable {
         return DisplayRepresentation(title: "\(name)", subtitle: "Channel", image: image)
     }
 
-    /// The Spotlight row for this channel. Classic `CSSearchableItem` (not
-    /// `IndexedEntity`) because the entity-donation pipeline silently fails
-    /// where the semantic store is unavailable; the entity is *associated* so
-    /// Siri / Shortcuts still get it, and tapping the row routes through
-    /// `SpotlightIndexer.itemID`.
-    func searchableItem() -> CSSearchableItem {
-        let attrs = CSSearchableItemAttributeSet(contentType: .content)
-        attrs.title = name
-        attrs.displayName = name
-        attrs.contentDescription = "Channel"
-        attrs.keywords = [name, "channel", "creator", "subscription"]
-        attrs.thumbnailURL =
-            ChannelAvatarFileCache.existingFile(for: id)
-            ?? avatarURL.flatMap(URL.init(string:))
-        attrs.rankingHint = 1
-        let item = CSSearchableItem(
-            uniqueIdentifier: SpotlightIndexer.itemID(channel: id),
-            domainIdentifier: SpotlightIndexer.channelDomain,
-            attributeSet: attrs)
-        // Deliberately NOT associateAppEntity: that routes the row through the
-        // semantic-store donation, which fails outright (nothing indexed) when
-        // that service is unavailable (simulator, Apple Intelligence off).
-        // Taps are routed via CSSearchableItemActionType instead.
-        return item
+    static let spotlightDomain = "sh.cmf.atlas.channels"
+    static func spotlightItemID(_ id: String) -> String { "channel:\(id)" }
+
+    func describe(in attributes: CSSearchableItemAttributeSet) {
+        attributes.title = name
+        attributes.displayName = name
+        attributes.contentDescription = "Channel"
+        attributes.keywords = [name, "channel", "creator", "subscription"]
+        // Embed the cached avatar: entity rows don't load `thumbnailURL`.
+        if let data = ChannelAvatarFileCache.data(for: id) {
+            attributes.thumbnailData = data
+        } else {
+            attributes.thumbnailURL = avatarURL.flatMap(URL.init(string:))
+        }
+        attributes.rankingHint = 1
     }
 
     init(id: String, name: String, avatarURL: String?) {
@@ -115,6 +107,11 @@ nonisolated enum ChannelAvatarFileCache {
     static func existingFile(for channelID: String) -> URL? {
         let url = fileURL(for: channelID)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// The cached avatar's bytes (a few KB each), or nil when not cached yet.
+    static func data(for channelID: String) -> Data? {
+        try? Data(contentsOf: fileURL(for: channelID))
     }
 
     /// Downloads the avatar (through the app's policy-aware client) and writes it

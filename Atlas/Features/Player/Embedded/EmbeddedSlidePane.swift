@@ -23,7 +23,6 @@ struct EmbeddedSlidePane<Content: View>: View {
         VStack(spacing: 0) {
             header
                 .gesture(dismissDrag)
-            Divider()
             content()
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentOffset.y <= geometry.contentInsets.top + 1
@@ -38,47 +37,74 @@ struct EmbeddedSlidePane<Content: View>: View {
         // pane it was re-rendered from the whole list on every scroll frame.
         .background {
             Self.shape
-                .fill(Color(.systemBackground))
+                .fill(Self.surface)
                 .shadow(color: .black.opacity(0.18), radius: 14, y: -4)
+        }
+        // A hairline along the top edge, so the pane has an edge in dark
+        // mode, where its shadow can't be seen.
+        .overlay {
+            Self.shape
+                .strokeBorder(.separator.opacity(0.6), lineWidth: 0.5)
+                .mask(alignment: .top) { Rectangle().frame(height: 24) }
+                .allowsHitTesting(false)
         }
         .modifier(EmbeddedSlidePaneOffset(drag: drag))
         .ignoresSafeArea(edges: .bottom)
     }
 
     private static var shape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
+        UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
+    }
+
+    /// The system's elevated background, as sheets use: the page's own color
+    /// in light mode and a step lighter than it in dark mode, so the pane
+    /// reads as a layer above the page rather than more of it.
+    private static var surface: Color {
+        Color(
+            UIColor { traits in
+                UIColor.systemBackground.resolvedColor(
+                    with: traits.modifyingTraits { $0.userInterfaceLevel = .elevated })
+            })
     }
 
     private static var headerDragDistance: CGFloat { 4 }
     private static var contentPullDistance: CGFloat { 12 }
 
+    /// A compact bar: the title centered on a glass close button.
     private var header: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             Capsule()
                 .fill(.tertiary)
                 .frame(width: 36, height: 5)
-                .padding(.top, 8)
+                .padding(.top, 6)
                 .accessibilityHidden(true)
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                if let countText {
-                    Text(countText)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title)
+                        .font(.title3.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    if let countText {
+                        Text(countText)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                 }
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 32, height: 32)
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle().inset(by: -4))
+                        .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: Circle())
                 .accessibilityLabel(closeLabel)
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 20)
+            .padding(.trailing, 16)
+            .padding(.top, 6)
             .padding(.bottom, 10)
         }
         .contentShape(Rectangle())

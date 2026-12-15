@@ -8,7 +8,7 @@ struct CommentsView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if loader.disabled {
                     unavailable("Comments are turned off", "bubble.left.and.bubble.right")
                 } else if loader.loadFailed {
@@ -32,7 +32,9 @@ struct CommentsView: View {
                             comment: comment,
                             client: loader.client,
                             videoID: loader.videoID,
-                            onTimestampTap: onTimestampTap)
+                            onTimestampTap: onTimestampTap
+                        )
+                        .padding(.vertical, 14)
                         Divider()
                     }
                     if let paginationError = loader.paginationError {
@@ -59,7 +61,9 @@ struct CommentsView: View {
                     }
                 }
             }
-            .padding()
+            .padding(.horizontal)
+            .padding(.top, 4)
+            .padding(.bottom, 32)
         }
         .navigationTitle("Comments")
         .navigationBarTitleDisplayMode(.inline)

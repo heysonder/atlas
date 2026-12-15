@@ -5,35 +5,27 @@ import Foundation
 /// A playlist exposed to Siri / App Intents. Because it's an `AppEntity`, it can
 /// be spoken inside a shortcut phrase ("Add this to <playlist>") — unlike a plain
 /// `String` — and Siri matches the spoken name via the query below.
-struct PlaylistEntity: AppEntity, Identifiable {
+struct PlaylistEntity: SpotlightPublished, Identifiable {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Playlist")
     static let defaultQuery = PlaylistEntityQuery()
 
     /// The playlist's UUID, as a string (App Intents ids must be Codable & Sendable).
     let id: String
-    let name: String
+    @Property(title: "Name") var name: String
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: "\(name)", subtitle: "Playlist", image: .init(systemName: "music.note.list"))
     }
 
-    /// The Spotlight row for this playlist (see `ChannelEntity.searchableItem`).
-    func searchableItem() -> CSSearchableItem {
-        let attrs = CSSearchableItemAttributeSet(contentType: .content)
-        attrs.title = name
-        attrs.displayName = name
-        attrs.contentDescription = "Playlist"
-        attrs.keywords = [name, "playlist"]
-        let item = CSSearchableItem(
-            uniqueIdentifier: SpotlightIndexer.itemID(playlist: id),
-            domainIdentifier: SpotlightIndexer.playlistDomain,
-            attributeSet: attrs)
-        // Deliberately NOT associateAppEntity: that routes the row through the
-        // semantic-store donation, which fails outright (nothing indexed) when
-        // that service is unavailable (simulator, Apple Intelligence off).
-        // Taps are routed via CSSearchableItemActionType instead.
-        return item
+    static let spotlightDomain = "sh.cmf.atlas.playlists"
+    static func spotlightItemID(_ id: String) -> String { "playlist:\(id)" }
+
+    func describe(in attributes: CSSearchableItemAttributeSet) {
+        attributes.title = name
+        attributes.displayName = name
+        attributes.contentDescription = "Playlist"
+        attributes.keywords = [name, "playlist"]
     }
 
     init(id: String, name: String) {

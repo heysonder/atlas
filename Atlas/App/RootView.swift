@@ -157,10 +157,12 @@ struct RootView: View {
             uploader: entry.uploader, thumbnail: entry.thumbnailURL)
     }
 
-    /// A tapped Spotlight result hands us the namespaced item id; play it.
+    /// A tapped plain Spotlight row (devices without entity indexing) hands us
+    /// the namespaced item id. Entity rows run their `OpenIntent` instead.
     private func playFromSpotlight(_ activity: NSUserActivity) {
         guard let itemID = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String
         else { return }
+        let videoID: String
         switch SpotlightIndexer.target(fromItemID: itemID) {
         case .channel(let channelID):
             app.pendingIntent = .openChannel(channelID)
@@ -168,10 +170,9 @@ struct RootView: View {
         case .playlist:
             app.pendingIntent = .openPlaylists
             return
-        case .video:
-            break
+        case .video(let id):
+            videoID = id
         }
-        let videoID = SpotlightIndexer.videoID(fromItemID: itemID)
         let entry = try? modelContext.fetch(
             FetchDescriptor<HistoryEntry>(
                 predicate: #Predicate { $0.videoID == videoID })

@@ -1,37 +1,60 @@
+import AppIntents
 import CoreSpotlight
 import Foundation
 import os
 
+/// An entity Atlas publishes to Spotlight. Conformers describe their row once;
+/// that description feeds both the entity donation (`attributeSet`) and the
+/// plain row used where entity donation is unavailable (`classicItem`).
+nonisolated protocol SpotlightPublished: IndexedEntity where ID == String {
+    /// Domain of this type's plain rows, so they can be purged as a group.
+    static var spotlightDomain: String { get }
+    /// Namespaced id of a plain row; decoded by `SpotlightIndexer.target`.
+    static func spotlightItemID(_ id: String) -> String
+    func describe(in attributes: CSSearchableItemAttributeSet)
+}
+
+nonisolated extension SpotlightPublished {
+    var attributeSet: CSSearchableItemAttributeSet {
+        // Must start from `defaultAttributeSet`, which carries the entity link.
+        let attributes = defaultAttributeSet
+        describe(in: attributes)
+        return attributes
+    }
+
+    var classicItem: CSSearchableItem {
+        let attributes = CSSearchableItemAttributeSet(contentType: .content)
+        describe(in: attributes)
+        return CSSearchableItem(
+            uniqueIdentifier: Self.spotlightItemID(id),
+            domainIdentifier: Self.spotlightDomain,
+            attributeSet: attributes)
+    }
+}
+
 /// Publishes subscribed channels, downloads, watch history, and playlists to
-/// Spotlight as classic `CSSearchableItem`s, deliberately *without* an
-/// associated App Entity: both `IndexedEntity` and `associateAppEntity` route
-/// through the semantic-store donation, which fails outright where that store
-/// is unavailable. Expect one "LNSpotlightCascadeTranslator Code=1" log line
-/// per item from the system's App Intents mapper — the classic index still
-/// succeeds; only Siri/semantic search misses these rows. Tapping a result
-/// hands `RootView` an `NSUserActivity` whose identifier we parse back into a
-/// typed target via `target(fromItemID:)`.
+/// Spotlight as indexed App Entities, which puts them in the semantic index
+/// Siri draws on. Tapping a result runs the entity's `OpenIntent`.
+///
+/// Entity donation throws where the semantic store is unavailable; those
+/// devices get plain `CSSearchableItem` rows instead, whose taps reach
+/// `RootView` as an `NSUserActivity` decoded by `target(fromItemID:)`.
 @MainActor
 enum SpotlightIndexer {
-    private static let log = Logger(subsystem: "sh.cmf.atlas", category: "spotlight")
+    nonisolated private static let log = Logger(subsystem: "sh.cmf.atlas", category: "spotlight")
 
-    /// Spotlight item ids are namespaced so the tap handler can tell where a hit
-    /// came from and so re-indexing one source never clobbers the other.
-    nonisolated static let downloadDomain = "sh.cmf.atlas.downloads"
-    nonisolated static let historyDomain = "sh.cmf.atlas.history"
-    nonisolated static let channelDomain = "sh.cmf.atlas.channels"
-    nonisolated static let playlistDomain = "sh.cmf.atlas.playlists"
+    nonisolated private static var index: CSSearchableIndex { CSSearchableIndex(name: "Atlas") }
 
-    /// Domains used before the namespace was unified on the bundle id; purged
-    /// once per launch by `reindexAll` so stale items can't linger under them.
+    /// Domains written to the default index by builds that predate entity
+    /// indexing; purged once per launch by `reindexAll`.
     private static let legacyDomains = [
         "com.chasemarshall.atlas.downloads",
         "com.chasemarshall.atlas.history",
+        "sh.cmf.atlas.downloads",
+        "sh.cmf.atlas.history",
+        "sh.cmf.atlas.channels",
+        "sh.cmf.atlas.playlists",
     ]
-
-    nonisolated static func itemID(video id: String) -> String { "video:\(id)" }
-    nonisolated static func itemID(channel id: String) -> String { "channel:\(id)" }
-    nonisolated static func itemID(playlist id: String) -> String { "playlist:\(id)" }
 
     enum Target: Equatable {
         case video(String)
@@ -39,8 +62,8 @@ enum SpotlightIndexer {
         case playlist(String)
     }
 
-    /// Decodes a tapped Spotlight item id. Un-namespaced ids are treated as
-    /// video ids (older indexes).
+    /// Decodes a tapped plain-row id. Un-namespaced ids are treated as video
+    /// ids (older indexes).
     static func target(fromItemID id: String) -> Target {
         if id.hasPrefix("channel:") { return .channel(String(id.dropFirst("channel:".count))) }
         if id.hasPrefix("playlist:") { return .playlist(String(id.dropFirst("playlist:".count))) }
@@ -48,24 +71,48 @@ enum SpotlightIndexer {
         return .video(id)
     }
 
-    /// Kept for callers that only care about videos.
-    static func videoID(fromItemID id: String) -> String {
-        if case .video(let v) = target(fromItemID: id) { return v }
-        return id
+    // MARK: Publishing
+
+    nonisolated private static func publish<Entity: SpotlightPublished>(_ entities: [Entity]) async {
+        guard !entities.isEmpty else { return }
+        do {
+            try await index.indexAppEntities(entities)
+            log.info("indexed \(entities.count) \(Entity.self) entities")
+        } catch {
+            log.error("entity indexing unavailable for \(Entity.self), using plain rows: \(error)")
+            do {
+                try await index.indexSearchableItems(entities.map(\.classicItem))
+            } catch {
+                log.error("plain indexing failed for \(Entity.self): \(error)")
+            }
+        }
+    }
+
+    /// Removes both forms of the given rows; either may be absent.
+    nonisolated private static func unpublish<Entity: SpotlightPublished>(_ ids: [String], ofType type: Entity.Type)
+        async
+    {
+        try? await index.deleteAppEntities(identifiedBy: ids, ofType: type)
+        try? await index.deleteSearchableItems(withIdentifiers: ids.map(type.spotlightItemID))
+    }
+
+    /// Makes `entities` the complete set of rows for their type, so entries
+    /// removed while Atlas was not running cannot linger in Spotlight.
+    nonisolated private static func replaceAll<Entity: SpotlightPublished>(with entities: [Entity]) async {
+        try? await index.deleteAppEntities(ofType: Entity.self)
+        try? await index.deleteSearchableItems(withDomainIdentifiers: [Entity.spotlightDomain])
+        await publish(entities)
     }
 
     // MARK: Incremental updates
 
     static func index(download: DownloadedVideo) {
-        let item = VideoEntity(download).searchableItem(domain: downloadDomain)
-        Task { try? await CSSearchableIndex.default().indexSearchableItems([item]) }
+        let entity = VideoEntity(download)
+        Task { await publish([entity]) }
     }
 
     static func remove(videoID: String) {
-        Task {
-            try? await CSSearchableIndex.default()
-                .deleteSearchableItems(withIdentifiers: [itemID(video: videoID)])
-        }
+        Task { await unpublish([videoID], ofType: VideoEntity.self) }
     }
 
     // MARK: Channels
@@ -75,96 +122,66 @@ enum SpotlightIndexer {
     static func index(channelID: String, name: String, avatarURL: String?) {
         Task {
             await ChannelAvatarFileCache.store(channelID: channelID, avatarURL: avatarURL)
-            let item = ChannelEntity(id: channelID, name: name, avatarURL: avatarURL).searchableItem()
-            do {
-                try await CSSearchableIndex.default().indexSearchableItems([item])
-            } catch {
-                log.error("index channel failed: \(error)")
-            }
+            await publish([ChannelEntity(id: channelID, name: name, avatarURL: avatarURL)])
         }
     }
 
     static func remove(channelID: String) {
         ChannelAvatarFileCache.remove(channelID: channelID)
-        Task {
-            try? await CSSearchableIndex.default()
-                .deleteSearchableItems(withIdentifiers: [itemID(channel: channelID)])
-        }
+        Task { await unpublish([channelID], ofType: ChannelEntity.self) }
     }
 
     /// Re-publishes every subscription. Rows are indexed right away (searchable
     /// by name even before avatars arrive), then avatars are fetched a few at a
     /// time and those rows re-indexed with images.
-    static func reindexChannels() {
+    private static func reindexChannels() async {
         let snapshot = IntentDataStore.subscribedChannels()
             .map { ChannelEntity(id: $0.channelID, name: $0.name, avatarURL: $0.avatarURL) }
         log.info("reindexChannels: \(snapshot.count) subscriptions")
-        Task {
-            let index = CSSearchableIndex.default()
-            do {
-                try await index.deleteSearchableItems(withDomainIdentifiers: [channelDomain])
-                guard !snapshot.isEmpty else { return }
-                try await index.indexSearchableItems(snapshot.map { $0.searchableItem() })
-                log.info("indexed \(snapshot.count) channels")
-            } catch {
-                log.error("channel reindex failed: \(error)")
-            }
-            ChannelAvatarFileCache.prune(keeping: Set(snapshot.map(\.id)))
-            let missing = snapshot.filter { ChannelAvatarFileCache.existingFile(for: $0.id) == nil }
-            guard !missing.isEmpty else { return }
-            await withTaskGroup(of: Void.self) { group in
-                var pending = missing.makeIterator()
-                for _ in 0..<3 {
-                    if let e = pending.next() {
-                        group.addTask { await ChannelAvatarFileCache.store(channelID: e.id, avatarURL: e.avatarURL) }
-                    }
-                }
-                while await group.next() != nil {
-                    if let e = pending.next() {
-                        group.addTask { await ChannelAvatarFileCache.store(channelID: e.id, avatarURL: e.avatarURL) }
-                    }
+        await replaceAll(with: snapshot)
+        ChannelAvatarFileCache.prune(keeping: Set(snapshot.map(\.id)))
+        let missing = snapshot.filter { ChannelAvatarFileCache.existingFile(for: $0.id) == nil }
+        guard !missing.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            var pending = missing.makeIterator()
+            for _ in 0..<3 {
+                if let e = pending.next() {
+                    group.addTask { await ChannelAvatarFileCache.store(channelID: e.id, avatarURL: e.avatarURL) }
                 }
             }
-            guard !Task.isCancelled else { return }
-            let fetched = missing.filter { ChannelAvatarFileCache.existingFile(for: $0.id) != nil }
-            log.info("fetched \(fetched.count)/\(missing.count) avatars")
-            guard !fetched.isEmpty else { return }
-            do {
-                try await index.indexSearchableItems(fetched.map { $0.searchableItem() })
-            } catch {
-                log.error("avatar re-index failed: \(error)")
+            while await group.next() != nil {
+                if let e = pending.next() {
+                    group.addTask { await ChannelAvatarFileCache.store(channelID: e.id, avatarURL: e.avatarURL) }
+                }
             }
         }
+        guard !Task.isCancelled else { return }
+        let fetched = missing.filter { ChannelAvatarFileCache.existingFile(for: $0.id) != nil }
+        log.info("fetched \(fetched.count)/\(missing.count) avatars")
+        await publish(fetched)
     }
 
     // MARK: Full reindex (launch)
 
-    /// Rebuilds every owned domain from the current store. Deleting the current
-    /// and legacy domains first makes the store authoritative: entries removed
-    /// while Atlas was not running cannot linger in Spotlight.
+    /// Rebuilds every row from the current store.
     static func reindexAll() {
-        reindexChannels()
         let downloads = IntentDataStore.downloads()
         let downloadedIDs = Set(downloads.map(\.videoID))
-        var items = downloads.map { VideoEntity($0).searchableItem(domain: downloadDomain) }
         // History rows for videos we've also downloaded are already covered by
-        // the download item (which plays offline) — don't index them twice.
-        for entry in IntentDataStore.recentHistory() where !downloadedIDs.contains(entry.videoID) {
-            items.append(VideoEntity(entry).searchableItem(domain: historyDomain))
-        }
-        items += IntentDataStore.playlists().map { PlaylistEntity($0).searchableItem() }
-        let owned = [downloadDomain, historyDomain, playlistDomain] + legacyDomains
+        // the download entity (which plays offline) — don't index them twice.
+        let videos =
+            downloads.map(VideoEntity.init)
+            + IntentDataStore.recentHistory()
+            .filter { !downloadedIDs.contains($0.videoID) }
+            .map(VideoEntity.init)
+        let playlists = IntentDataStore.playlists().map(PlaylistEntity.init)
         Task {
-            let index = CSSearchableIndex.default()
-            do {
-                try await index.deleteSearchableItems(withDomainIdentifiers: owned)
-                guard !Task.isCancelled, !items.isEmpty else { return }
-                try await index.indexSearchableItems(items)
-                log.info("indexed \(items.count) videos/playlists")
-            } catch {
-                // Derived data only; the next launch retries the authoritative rebuild.
-                log.error("reindexAll failed: \(error)")
-            }
+            try? await CSSearchableIndex.default()
+                .deleteSearchableItems(withDomainIdentifiers: legacyDomains)
+            await replaceAll(with: videos)
+            await replaceAll(with: playlists)
+            // Last: avatar downloads can take a while.
+            await reindexChannels()
         }
     }
 }

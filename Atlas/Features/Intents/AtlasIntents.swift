@@ -6,10 +6,16 @@ import SwiftUI
 /// Opens Atlas to an in-app search.
 struct ShowSearchResultsIntent: AppIntent {
     static let title: LocalizedStringResource = "Search"
-    static let description = IntentDescription("Search Atlas.")
+    static let description = IntentDescription(
+        "Opens Atlas and shows video and channel search results for a query. Use it when the person wants to browse results themselves."
+    )
     static let openAppWhenRun = true
 
-    @Parameter(title: "Search", requestValueDialog: "What do you want to search for?")
+    @Parameter(
+        title: "Search",
+        description:
+            "Words to search for, such as a topic, video title, or creator name. Example: \"sourdough starter\".",
+        requestValueDialog: "What do you want to search for?")
     var query: String
 
     @Dependency var app: AppModel
@@ -55,7 +61,10 @@ struct OpenChannelIntent: AppIntent, OpenIntent {
     static let description = IntentDescription("Open a channel you're subscribed to.")
     static let openAppWhenRun = true
 
-    @Parameter(title: "Channel") var target: ChannelEntity
+    @Parameter(
+        title: "Channel",
+        description: "A channel the person is subscribed to in Atlas, matched by the creator's name.")
+    var target: ChannelEntity
 
     @Dependency var app: AppModel
 
@@ -77,7 +86,10 @@ struct PlayLatestFromChannelIntent: AppIntent {
     static let description = IntentDescription("Play the newest video from a channel you follow.")
     static let openAppWhenRun = true
 
-    @Parameter(title: "Channel") var channel: ChannelEntity
+    @Parameter(
+        title: "Channel",
+        description: "The subscribed channel whose newest video should play, matched by the creator's name.")
+    var channel: ChannelEntity
 
     @Dependency var app: AppModel
 
@@ -150,7 +162,10 @@ struct FindVideosIntent: AppIntent {
     static let description = IntentDescription(
         "Search Atlas and return matching videos to use in a Shortcut.")
 
-    @Parameter(title: "Search", requestValueDialog: "What do you want to find?")
+    @Parameter(
+        title: "Search",
+        description: "A short search query: a topic, video title, or creator name. Example: \"SwiftUI tutorial\".",
+        requestValueDialog: "What do you want to find?")
     var query: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<[VideoEntity]> {
@@ -196,7 +211,10 @@ struct PlayVideoIntent: AppIntent, OpenIntent {
     static let description = IntentDescription("Play a video in Atlas.")
     static let openAppWhenRun = true
 
-    @Parameter(title: "Video") var target: VideoEntity
+    @Parameter(
+        title: "Video",
+        description: "The video to play: one returned by Find Videos, or the video currently on screen in Atlas.")
+    var target: VideoEntity
 
     @Dependency var app: AppModel
 
@@ -220,7 +238,11 @@ struct DownloadVideoIntent: AppIntent {
     static let title: LocalizedStringResource = "Download Video"
     static let description = IntentDescription("Save a video for offline viewing.")
 
-    @Parameter(title: "Video") var target: VideoEntity
+    @Parameter(
+        title: "Video",
+        description:
+            "The video to save offline: one returned by Find Videos, or the video currently on screen in Atlas.")
+    var target: VideoEntity
 
     @Dependency var app: AppModel
     @Dependency var downloads: DownloadManager
@@ -243,9 +265,16 @@ struct AddToPlaylistIntent: AppIntent {
     static let title: LocalizedStringResource = "Add to Playlist"
     static let description = IntentDescription("Save a video to one of your playlists.")
 
-    @Parameter(title: "Video", requestValueDialog: "Which video do you want to add?")
+    @Parameter(
+        title: "Video",
+        description: "The video to add: one returned by Find Videos, or the video currently on screen in Atlas.",
+        requestValueDialog: "Which video do you want to add?")
     var video: VideoEntity
-    @Parameter(title: "Playlist", requestValueDialog: "Which playlist?")
+    @Parameter(
+        title: "Playlist",
+        description:
+            "The playlist to add to, matched by name, such as \"Watch Later\". A name with no matching playlist creates one.",
+        requestValueDialog: "Which playlist?")
     var playlist: PlaylistEntity
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
