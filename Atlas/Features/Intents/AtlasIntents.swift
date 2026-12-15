@@ -7,12 +7,14 @@ import SwiftUI
 struct ShowSearchResultsIntent: AppIntent {
     static let title: LocalizedStringResource = "Search"
     static let description = IntentDescription(
-        "Opens Atlas and shows video and channel search results for a query. Use it when the person wants to browse results themselves.")
+        "Opens Atlas and shows video and channel search results for a query. Use it when the person wants to browse results themselves."
+    )
     static let openAppWhenRun = true
 
     @Parameter(
         title: "Search",
-        description: "Words to search for, such as a topic, video title, or creator name. Example: \"sourdough starter\".",
+        description:
+            "Words to search for, such as a topic, video title, or creator name. Example: \"sourdough starter\".",
         requestValueDialog: "What do you want to search for?")
     var query: String
 
@@ -238,7 +240,8 @@ struct DownloadVideoIntent: AppIntent {
 
     @Parameter(
         title: "Video",
-        description: "The video to save offline: one returned by Find Videos, or the video currently on screen in Atlas.")
+        description:
+            "The video to save offline: one returned by Find Videos, or the video currently on screen in Atlas.")
     var target: VideoEntity
 
     @Dependency var app: AppModel
@@ -269,7 +272,8 @@ struct AddToPlaylistIntent: AppIntent {
     var video: VideoEntity
     @Parameter(
         title: "Playlist",
-        description: "The playlist to add to, matched by name, such as \"Watch Later\". A name with no matching playlist creates one.",
+        description:
+            "The playlist to add to, matched by name, such as \"Watch Later\". A name with no matching playlist creates one.",
         requestValueDialog: "Which playlist?")
     var playlist: PlaylistEntity
 

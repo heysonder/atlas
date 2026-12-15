@@ -89,7 +89,9 @@ enum SpotlightIndexer {
     }
 
     /// Removes both forms of the given rows; either may be absent.
-    nonisolated private static func unpublish<Entity: SpotlightPublished>(_ ids: [String], ofType type: Entity.Type) async {
+    nonisolated private static func unpublish<Entity: SpotlightPublished>(_ ids: [String], ofType type: Entity.Type)
+        async
+    {
         try? await index.deleteAppEntities(identifiedBy: ids, ofType: type)
         try? await index.deleteSearchableItems(withIdentifiers: ids.map(type.spotlightItemID))
     }

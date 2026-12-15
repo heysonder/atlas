@@ -9,7 +9,8 @@ import Foundation
 struct GetWatchHistoryIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Watch History"
     static let description = IntentDescription(
-        "Returns videos the person has watched in Atlas, most recent first. Use it to answer what they watched recently or in a given period, or to find a video they want to rewatch.")
+        "Returns videos the person has watched in Atlas, most recent first. Use it to answer what they watched recently or in a given period, or to find a video they want to rewatch."
+    )
 
     @Parameter(
         title: "Since",
@@ -42,7 +43,8 @@ struct GetWatchHistoryIntent: AppIntent {
 struct GetNewSubscriptionVideosIntent: AppIntent {
     static let title: LocalizedStringResource = "Get New Subscription Videos"
     static let description = IntentDescription(
-        "Returns the newest uploads from the channels the person is subscribed to in Atlas, newest first. Use it to answer what's new or to pick something recent to watch.")
+        "Returns the newest uploads from the channels the person is subscribed to in Atlas, newest first. Use it to answer what's new or to pick something recent to watch."
+    )
 
     @Parameter(
         title: "Limit",
@@ -59,7 +61,8 @@ struct GetNewSubscriptionVideosIntent: AppIntent {
 struct GetPlaylistVideosIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Playlist Videos"
     static let description = IntentDescription(
-        "Returns the videos saved in one of the person's Atlas playlists, in playlist order. Use it to answer what a playlist contains or to pick a video from it.")
+        "Returns the videos saved in one of the person's Atlas playlists, in playlist order. Use it to answer what a playlist contains or to pick a video from it."
+    )
 
     @Parameter(
         title: "Playlist",
@@ -76,7 +79,8 @@ struct GetPlaylistVideosIntent: AppIntent {
 struct GetSubscribedChannelsIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Subscribed Channels"
     static let description = IntentDescription(
-        "Returns every channel the person is subscribed to in Atlas, in alphabetical order. Use it to answer which creators they follow.")
+        "Returns every channel the person is subscribed to in Atlas, in alphabetical order. Use it to answer which creators they follow."
+    )
 
     func perform() async throws -> some IntentResult & ReturnsValue<[ChannelEntity]> {
         .result(value: await MainActor.run { IntentDataStore.subscribedChannels().map(ChannelEntity.init) })
@@ -87,7 +91,8 @@ struct GetSubscribedChannelsIntent: AppIntent {
 struct GetDownloadedVideosIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Downloaded Videos"
     static let description = IntentDescription(
-        "Returns the videos saved for offline viewing in Atlas, most recently downloaded first. Use it to answer what is available without a connection.")
+        "Returns the videos saved for offline viewing in Atlas, most recently downloaded first. Use it to answer what is available without a connection."
+    )
 
     func perform() async throws -> some IntentResult & ReturnsValue<[VideoEntity]> {
         .result(value: await MainActor.run { IntentDataStore.downloads().map(VideoEntity.init) })
