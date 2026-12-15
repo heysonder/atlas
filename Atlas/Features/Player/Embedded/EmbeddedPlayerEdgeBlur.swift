@@ -50,7 +50,16 @@ private final class ProgressiveBlurView: UIVisualEffectView {
         isUserInteractionEnabled = false
         // UIKit rebuilds the effect's layers on appearance changes; re-apply.
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: ProgressiveBlurView, _) in
-            view.applyBlur()
+            view.reapplyBlur()
+        }
+        // Backgrounding does the same: the system flips the interface style to
+        // snapshot the app for the switcher, and the effect view restores its
+        // plain material filters, which would otherwise still be there on return.
+        for name in [
+            UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification,
+        ] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(reapplyBlur), name: name, object: nil)
         }
         applyBlur()
     }
@@ -67,13 +76,32 @@ private final class ProgressiveBlurView: UIVisualEffectView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if !usesVariableBlur {
+        if usesVariableBlur {
+            // Catch a rebuild that no notification announced.
+            if !hasVariableBlurFilter { applyBlur() }
+        } else {
             mask?.frame = bounds
         }
     }
 
     private var backdropView: UIView? {
         subviews.first { String(describing: type(of: $0)).contains("Backdrop") }
+    }
+
+    /// The effect view may rebuild its layers after the event that prompts
+    /// this, so the blur is applied now and again once that update has run.
+    @objc private func reapplyBlur() {
+        applyBlur()
+        DispatchQueue.main.async { [weak self] in
+            self?.applyBlur()
+        }
+    }
+
+    private var hasVariableBlurFilter: Bool {
+        guard let filters = backdropView?.layer.filters, filters.count == 1,
+            let filter = filters[0] as? NSObject
+        else { return false }
+        return filter.value(forKey: "name") as? String == "variableBlur"
     }
 
     private func applyBlur() {
@@ -109,6 +137,7 @@ private final class ProgressiveBlurView: UIVisualEffectView {
         else {
             return nil
         }
+        filter.setValue("variableBlur", forKey: "name")
         filter.setValue(radius, forKey: "inputRadius")
         filter.setValue(falloffMask, forKey: "inputMaskImage")
         filter.setValue(true, forKey: "inputNormalizeEdges")
