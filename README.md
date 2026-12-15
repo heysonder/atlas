@@ -17,13 +17,13 @@ SwiftUI + Liquid Glass, targeting iOS 26.
   comments, and the current queue.
 - **Navigation** — an optional compact glass tab bar and single-line scrolling
   titles, both on by default and switchable in Settings.
-- **Playlists** — local playlists from card menus, the Info sheet, and App
-  Shortcuts.
+- **Playlists** — local playlists from card menus, the Info sheet, and Siri /
+  Shortcuts actions.
 - **Downloads** — offline video and caption downloads.
 - **Profile** — history, playlists, downloads, backup/restore,
   SponsorBlock settings, instance setup, and privacy policy.
-- **App Shortcuts** — search, resume, open feed/downloads, play, download, find
-  videos, and add to playlist.
+- **Siri and Shortcuts actions** — search, resume, open feed/downloads, play,
+  download, find videos, and add to playlist.
 
 ## Architecture
 

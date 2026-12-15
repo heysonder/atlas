@@ -15,6 +15,13 @@ targets:
     platform: iOS
     sources:
       - path: Atlas
+        excludes:
+          - Resources/Skills.skillsbundle
+      # App skills for Siri. Must be one bundle reference (not a group), or
+      # Xcode flattens the SKILL.md files and never compiles the skills.
+      - path: Atlas/Resources/Skills.skillsbundle
+        type: file
+        buildPhase: resources
     dependencies:
       - package: PipedKit
     entitlements:
@@ -106,6 +113,9 @@ targets:
   AtlasUITests:
     type: bundle.ui-testing
     platform: iOS
+    # Siri evaluations use Swift Testing traits that need iOS 27.3, and Swift
+    # Testing suites can't be availability-gated. Test bundle only.
+    deploymentTarget: "27.3"
     sources:
       - path: AtlasUITests
     dependencies:
