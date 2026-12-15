@@ -70,38 +70,42 @@ struct EmbeddedSlidePane<Content: View>: View {
     private static var headerDragDistance: CGFloat { 4 }
     private static var contentPullDistance: CGFloat { 12 }
 
+    /// A compact bar: the title centered on a glass close button.
     private var header: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 0) {
             Capsule()
                 .fill(.tertiary)
                 .frame(width: 36, height: 5)
                 .padding(.top, 6)
                 .accessibilityHidden(true)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title)
-                    .font(.title3.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                if let countText {
-                    Text(countText)
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+            HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title)
+                        .font(.title3.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    if let countText {
+                        Text(countText)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                 }
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
-                        .background(.fill.tertiary, in: Circle())
-                        .contentShape(Circle().inset(by: -7))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle().inset(by: -4))
+                        .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
                 .accessibilityLabel(closeLabel)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+            .padding(.leading, 20)
+            .padding(.trailing, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
         }
         .contentShape(Rectangle())
     }
