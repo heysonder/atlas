@@ -41,7 +41,7 @@ For the full documentation system, start with [Docs/README.md](Docs/README.md).
 
 ## Build & run
 
-Requires Xcode 27 with the iOS 27 SDK; the app supports iOS 26 and later.
+Requires Xcode 27.3 or later with the iOS 27.3 SDK; the app supports iOS 26 and later.
 
 ```sh
 # 1. (re)generate the Xcode project

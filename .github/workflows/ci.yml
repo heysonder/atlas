@@ -25,6 +25,16 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
 
+      - name: Select newest Xcode 27
+        # The Siri tool intents and Video schema need the iOS 27.3 SDK, which
+        # the image's default Xcode may not ship yet. Pick the newest Xcode 27.
+        run: |
+          ls -d /Applications/Xcode_27*.app
+          xcode="$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphonesimulator
+
       - name: Install XcodeGen
         run: |
           # The hosted image currently includes an unrelated untrusted tap that
